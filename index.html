@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+
+<head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+        <title>مینی‌اپ</title>
+        <style>
+                * {
+                        box-sizing: border-box;
+                        margin: 0;
+                        padding: 0;
+                        font-family: Tahoma, sans-serif;
+                }
+
+                body {
+                        background: var(--tg-theme-bg-color, #f5f5f5);
+                        color: var(--tg-theme-text-color, #222);
+                        transition: background 0.3s, color 0.3s;
+                        padding: 16px;
+                        min-height: 100vh;
+                }
+
+                .container {
+                        max-width: 400px;
+                        margin: auto;
+                }
+
+                .status-bar {
+                        display: flex;
+                        align-items: center;
+                        gap: 8px;
+                        padding: 10px 14px;
+                        border-radius: 10px;
+                        margin-bottom: 20px;
+                        font-size: 14px;
+                        background: var(--tg-theme-secondary-bg-color, #fff);
+                        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+                        direction: rtl;
+                }
+
+                .led {
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 50%;
+                        flex-shrink: 0;
+                }
+
+                .led.online {
+                        background: #4caf50;
+                        box-shadow: 0 0 8px #4caf50;
+                }
+
+                .led.offline {
+                        background: #f44336;
+                        animation: pulse 1.5s infinite;
+                }
+
+                .led.checking {
+                        background: #ff9800;
+                }
+
+                @keyframes pulse {
+
+                        0%,
+                        100% {
+                                opacity: 1;
+                        }
+
+                        50% {
+                                opacity: 0.4;
+                        }
+                }
+
+                .card {
+                        background: var(--tg-theme-secondary-bg-color, #fff);
+                        border-radius: 12px;
+                        padding: 20px;
+                        margin-bottom: 14px;
+                        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+                        direction: rtl;
+                }
+
+                button {
+                        background: var(--tg-theme-button-color, #2481cc);
+                        color: var(--tg-theme-button-text-color, #fff);
+                        border: none;
+                        border-radius: 10px;
+                        padding: 12px 20px;
+                        font-size: 16px;
+                        cursor: pointer;
+                        width: 100%;
+                        margin-top: 8px;
+                }
+
+                button:disabled {
+                        opacity: 0.5;
+                }
+
+                .badge {
+                        display: inline-block;
+                        padding: 4px 10px;
+                        border-radius: 20px;
+                        font-size: 12px;
+                        font-weight: bold;
+                }
+
+                .badge-online {
+                        background: #e8f5e9;
+                        color: #2e7d32;
+                }
+
+                .badge-offline {
+                        background: #ffebee;
+                        color: #c62828;
+                }
+
+                .login-hint {
+                        background: #fff3e0;
+                        border: 1px solid #ff9800;
+                        border-radius: 8px;
+                        padding: 12px;
+                        margin-top: 12px;
+                        font-size: 13px;
+                        color: #e65100;
+                        display: none;
+                }
+
+                .login-hint.show {
+                        display: block;
+                }
+
+                iframe {
+                        width: 100%;
+                        height: 70vh;
+                        border: none;
+                        border-radius: 8px;
+                        display: none;
+                }
+
+                iframe.active {
+                        display: block;
+                }
+
+                #offlineNotice {
+                        display: none;
+                        text-align: center;
+                        padding: 20px;
+                        background: #fff3e0;
+                        border-radius: 8px;
+                        margin-top: 10px;
+                }
+
+                #offlineNotice.show {
+                        display: block;
+                }
+        </style>
+</head>
+
+<body>
+        <div class="container">
+
+                <!-- وضعیت اتصال -->
+                <div class="status-bar">
+                        <div class="led" id="statusLed"></div>
+                        <span id="statusText" style="flex:1;">در حال بررسی…</span>
+                        <span class="badge" id="statusBadge"></span>
+                </div>
+
+                <!-- سایت اصلی داخل iframe -->
+                <iframe id="siteFrame" src="about:blank"
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-popups">
+                </iframe>
+
+                <!-- پیام آفلاین -->
+                <div id="offlineNotice">
+                        <h3>⚠️ شما آفلاین هستید</h3>
+                        <p style="margin:10px 0;">برای اتصال به سرور یکی از راه‌های زیر را امتحان کنید:</p>
+                        <div style="text-align:right; display:inline-block;">
+                                🔹 VPN خود را روشن کنید<br>
+                                🔹 از DNS شکن استفاده کنید<br>
+                                🔹 با اینترنت ایرانسل امتحان کنید
+                        </div>
+                        <button onclick="retryConnection()" style="margin-top:15px;">
+                                🔄 تلاش مجدد
+                        </button>
+                </div>
+
+                <!-- راهنمای لاگین آفلاین -->
+                <div class="login-hint" id="loginHint">
+                        <strong>🔐 برای ورود نیاز به اینترنت دارید</strong><br>
+                        لطفاً VPN را روشن کنید یا از اینترنت ایرانسل استفاده نمایید.
+                </div>
+
+        </div>
+
+        <script>
+                (function () {
+                        // ============ CONFIG ============
+                        const API_BASE = 'https://azm.rabbaniphilosophy.site';
+                        const PING_URL = API_BASE + '/api/ping';
+                        const SITE_URL = API_BASE + '/experts';  // 👈 آدرس پیش‌فرض
+
+                        const CHECK_INTERVAL_MS = 10000; // هر 10 ثانیه
+
+                        // ============ STATE ============
+                        let isOnline = null;
+                        let wasOffline = false;
+
+                        // DOM elements
+                        const statusLed = document.getElementById('statusLed');
+                        const statusText = document.getElementById('statusText');
+                        const statusBadge = document.getElementById('statusBadge');
+                        const siteFrame = document.getElementById('siteFrame');
+                        const offlineNotice = document.getElementById('offlineNotice');
+                        const loginHint = document.getElementById('loginHint');
+
+                        // ============ TELEGRAM INIT ============
+                        const tg = window.Telegram?.WebApp;
+                        if (tg) {
+                                tg.ready();
+                                tg.expand();
+                                document.documentElement.className = tg.colorScheme;
+                                tg.onEvent('themeChanged', () => {
+                                        document.documentElement.className = tg.colorScheme;
+                                });
+                        }
+
+                        // ============ UI FUNCTIONS ============
+                        function setUI(status) {
+                                isOnline = status;
+
+                                statusLed.className = 'led ' + (status === null ? 'checking' : (status ? 'online' : 'offline'));
+
+                                if (status === null) {
+                                        statusText.textContent = 'در حال بررسی اتصال...';
+                                        statusBadge.textContent = '';
+                                        statusBadge.className = 'badge';
+                                } else if (status) {
+                                        statusText.textContent = 'آنلاین - متصل به سرور';
+                                        statusBadge.textContent = 'آنلاین';
+                                        statusBadge.className = 'badge badge-online';
+                                } else {
+                                        statusText.textContent = 'آفلاین - عدم دسترسی به سرور';
+                                        statusBadge.textContent = 'آفلاین';
+                                        statusBadge.className = 'badge badge-offline';
+                                }
+
+                                if (status === true) {
+                                        siteFrame.classList.add('active');
+                                        offlineNotice.classList.remove('show');
+                                        loginHint.classList.remove('show');
+
+                                        if (wasOffline || siteFrame.src === 'about:blank') {
+                                                siteFrame.src = SITE_URL;
+                                        }
+                                        wasOffline = false;
+                                } else if (status === false) {
+                                        siteFrame.classList.remove('active');
+                                        offlineNotice.classList.add('show');
+                                        wasOffline = true;
+                                }
+                        }
+
+                        // ============ CHECK CONNECTION ============
+                        async function checkConnection() {
+                                try {
+                                        const controller = new AbortController();
+                                        const timer = setTimeout(() => controller.abort(), 5000);
+
+                                        const resp = await fetch(PING_URL, {
+                                                method: 'GET',
+                                                cache: 'no-store',
+                                                signal: controller.signal,
+                                        });
+
+                                        clearTimeout(timer);
+
+                                        if (resp.ok) {
+                                                setUI(true);
+                                                return true;
+                                        } else {
+                                                setUI(false);
+                                                return false;
+                                        }
+                                } catch (e) {
+                                        console.log('⚠️ Ping failed:', e.message);
+                                        setUI(false);
+                                        return false;
+                                }
+                        }
+
+                        async function retryConnection() {
+                                statusText.textContent = 'در حال تلاش مجدد...';
+                                statusLed.className = 'led checking';
+                                await checkConnection();
+                        }
+
+                        window.retryConnection = retryConnection;
+
+                        // ============ INIT ============
+                        async function init() {
+                                setUI(null);
+
+                                const online = await checkConnection();
+
+                                if (online) {
+                                        siteFrame.src = SITE_URL;  // 👈 مستقیم به /experts میره
+                                }
+
+                                setInterval(async () => {
+                                        await checkConnection();
+                                }, CHECK_INTERVAL_MS);
+
+                                window.addEventListener('online', () => checkConnection());
+                                window.addEventListener('offline', () => setUI(false));
+                        }
+
+                        init();
+
+                })();
+        </script>
+</body>
+
+</html>
