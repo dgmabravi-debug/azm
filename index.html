@@ -6,15 +6,12 @@
     <title>کارشناسان</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-
         body {
             background: var(--tg-theme-bg-color, #f5f5f5);
             font-family: Tahoma, sans-serif;
             overflow: hidden;
             height: 100vh;
         }
-
-        /* 🔴 نشانگر وضعیت - دایره کوچک بالا سمت چپ */
         #connectionLed {
             position: fixed;
             top: 10px;
@@ -29,13 +26,10 @@
         #connectionLed.online  { background: #4caf50; }
         #connectionLed.offline { background: #f44336; animation: ledPulse 1.5s infinite; }
         #connectionLed.checking{ background: #ff9800; }
-
         @keyframes ledPulse {
             0%,100% { opacity: 1; transform: scale(1); }
             50%     { opacity: 0.5; transform: scale(1.3); }
         }
-
-        /* iframe تمام صفحه */
         #siteFrame {
             position: fixed;
             top: 0;
@@ -46,11 +40,7 @@
             z-index: 1;
             display: none;
         }
-        #siteFrame.active {
-            display: block;
-        }
-
-        /* پیام آفلاین - شفاف روی صفحه */
+        #siteFrame.active { display: block; }
         #offlineOverlay {
             position: fixed;
             top: 0;
@@ -68,20 +58,9 @@
             padding: 20px;
             direction: rtl;
         }
-        #offlineOverlay.show {
-            display: flex;
-        }
-        #offlineOverlay h3 {
-            font-size: 22px;
-            margin-bottom: 15px;
-            color: #ff9800;
-        }
-        #offlineOverlay p {
-            font-size: 15px;
-            line-height: 2;
-            margin-bottom: 20px;
-            opacity: 0.9;
-        }
+        #offlineOverlay.show { display: flex; }
+        #offlineOverlay h3 { font-size: 22px; margin-bottom: 15px; color: #ff9800; }
+        #offlineOverlay p { font-size: 15px; line-height: 2; margin-bottom: 20px; opacity: 0.9; }
         #offlineOverlay button {
             background: #4caf50;
             color: #fff;
@@ -91,13 +70,8 @@
             font-size: 16px;
             cursor: pointer;
             font-family: Tahoma, sans-serif;
-            transition: background 0.2s;
         }
-        #offlineOverlay button:active {
-            background: #388e3c;
-        }
-
-        /* لودینگ اولیه */
+        #offlineOverlay button:active { background: #388e3c; }
         #initialLoading {
             position: fixed;
             top: 0;
@@ -125,30 +99,23 @@
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
-        #initialLoading p {
-            color: var(--tg-theme-text-color, #555);
-            font-size: 14px;
-        }
+        #initialLoading p { color: var(--tg-theme-text-color, #555); font-size: 14px; }
     </style>
 </head>
 <body>
 
-    <!-- لودینگ اولیه -->
     <div id="initialLoading">
         <div class="spinner"></div>
         <p>در حال اتصال...</p>
     </div>
 
-    <!-- نشانگر وضعیت -->
     <div id="connectionLed" class="checking" title="وضعیت اتصال"></div>
 
-    <!-- iframe تمام صفحه -->
     <iframe id="siteFrame" 
             src=""
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-top-navigation">
     </iframe>
 
-    <!-- overlay آفلاین -->
     <div id="offlineOverlay">
         <h3>⚠️ آفلاین هستید</h3>
         <p>
@@ -184,37 +151,66 @@
         tg.expand();
     }
 
+    // ============ پاس دادن داده تلگرام به iframe ============
+    function injectTelegramToIframe() {
+        if (!tg || !siteFrame.contentWindow) return;
+        
+        const telegramData = {
+            initData: tg.initData || '',
+            initDataUnsafe: tg.initDataUnsafe || {},
+            user: tg.initDataUnsafe?.user || null,
+            colorScheme: tg.colorScheme || 'light',
+            viewportHeight: tg.viewportHeight || window.innerHeight,
+        };
+
+        // ارسال داده تلگرام به iframe
+        siteFrame.contentWindow.postMessage({
+            type: 'TELEGRAM_DATA',
+            payload: telegramData
+        }, '*');
+
+        // همچنین یه window.Telegram فیک توی iframe می‌سازیم
+        const script = siteFrame.contentWindow.document.createElement('script');
+        script.textContent = `
+            window.Telegram = window.Telegram || {};
+            window.Telegram.WebApp = {
+                initData: '${telegramData.initData.replace(/'/g, "\\'")}',
+                initDataUnsafe: ${JSON.stringify(telegramData.initDataUnsafe)},
+                colorScheme: '${telegramData.colorScheme}',
+                viewportHeight: ${telegramData.viewportHeight},
+                ready: function() {},
+                expand: function() {},
+                close: function() {}
+            };
+            // Dispatch event که سایت بفهمه تلگرام آماده‌ست
+            window.dispatchEvent(new Event('telegram-ready'));
+        `;
+        siteFrame.contentWindow.document.head.appendChild(script);
+    }
+
+    // وقتی iframe لود شد، داده تلگرام رو پاس بده
+    siteFrame.addEventListener('load', function() {
+        setTimeout(injectTelegramToIframe, 200);
+    });
+
     // ============ UI ============
     function setConnectionStatus(status) {
         isOnline = status;
-        
-        // Update LED
         led.className = status === null ? 'checking' : (status ? 'online' : 'offline');
         led.title = status === null ? 'در حال بررسی...' : (status ? 'آنلاین' : 'آفلاین');
 
         if (status === true) {
-            // آنلاین شد
             offlineOverlay.classList.remove('show');
-            
             if (!siteLoaded) {
-                // اولین بار - لود سایت
                 siteFrame.src = SITE_URL;
                 siteFrame.classList.add('active');
                 siteLoaded = true;
             }
-            
-            // مخفی کردن لودینگ اولیه
-            setTimeout(() => {
-                initialLoading.style.display = 'none';
-            }, 500);
-            
+            setTimeout(() => { initialLoading.style.display = 'none'; }, 500);
         } else if (status === false) {
-            // آفلاین شد
             if (siteLoaded) {
-                // سایت قبلاً لود شده - overlay رو نشون بده (سایت زیرش هست)
                 offlineOverlay.classList.add('show');
             } else {
-                // هنوز سایت لود نشده - لودینگ رو مخفی کن، overlay رو نشون بده
                 initialLoading.style.display = 'none';
                 offlineOverlay.classList.add('show');
             }
@@ -240,43 +236,25 @@
         }
     }
 
-    // ============ RETRY ============
     async function retryConnection() {
         led.className = 'checking';
         await checkConnection();
     }
     window.retryConnection = retryConnection;
 
-    // ============ MONITOR IFRAME ERRORS ============
-    // اگه iframe نتونه لود بشه (مثلاً کاربر VPN رو خاموش کرد وسط کار)
-    siteFrame.addEventListener('error', function() {
-        setConnectionStatus(false);
-    });
-
     // ============ INIT ============
     (async function() {
         const online = await checkConnection();
-        
         if (online) {
-            // آنلاینه - سایت رو لود کن
             siteFrame.src = SITE_URL;
             siteFrame.classList.add('active');
             siteLoaded = true;
-            setTimeout(() => {
-                initialLoading.style.display = 'none';
-            }, 600);
+            setTimeout(() => { initialLoading.style.display = 'none'; }, 600);
         } else {
-            // آفلاینه
             initialLoading.style.display = 'none';
             setConnectionStatus(false);
         }
-
-        // بررسی دوره‌ای (هر ۱۰ ثانیه)
-        setInterval(async () => {
-            await checkConnection();
-        }, 10000);
-
-        // رویدادهای مرورگر
+        setInterval(async () => { await checkConnection(); }, 10000);
         window.addEventListener('online', () => checkConnection());
         window.addEventListener('offline', () => setConnectionStatus(false));
     })();
